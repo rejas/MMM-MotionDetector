@@ -34,7 +34,7 @@
   "devDependencies": {
     "@eslint/js": "^10.0.1",
     "@eslint/json": "^2.1.1",
-    "@eslint/markdown": "^8.0.3",
+    "@eslint/markdown": "^9.0.0",
     "cspell": "^10.4.0",
     "eslint": "^10.14.0",
     "eslint-plugin-import-x": "^4.17.1",
