@@ -316,19 +316,26 @@ describe("node_helper V4L2 controlDisplay", () => {
     assert.strictEqual(helper.v4l2MonitorOn, true);
   });
 
-  it("still reports motion without running any monitor command", async () => {
+  it("reports motion after a quiet stretch without running any monitor command", async () => {
     const { helper, proc, commands, notifications } = await startAndPrime({
       timeout: 1000,
       scoreThreshold: 1,
       controlDisplay: false,
     });
-    helper.v4l2MonitorOn = false; // even a stale off state must not trigger an on command
+    helper.v4l2LastMotionAt = Date.now() - 5000;
 
-    send(proc, frameWithPatch(0, 200, 30));
+    send(proc, solidFrame(0)); // quiet frame past the timeout, must not power off
+    send(proc, frameWithPatch(0, 200, 30)); // small local motion, the arrival
     await flush();
 
+    const statuses = motionStatuses(notifications);
     assert.deepStrictEqual(commands, []);
-    assert.strictEqual(motionStatuses(notifications)[0].payload.hasMotion, true);
+    assert.strictEqual(helper.v4l2MonitorOn, true);
+    assert.deepStrictEqual(
+      statuses.map((status) => status.payload.hasMotion),
+      [false, true]
+    );
+    assert.ok(statuses.every((status) => status.payload.monitorOn === true));
   });
 });
 

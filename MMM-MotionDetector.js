@@ -51,7 +51,8 @@ Module.register("MMM-MotionDetector", {
       lastScoreDetected: this.lastScoreDetected,
       lastTimeMotionDetected: this.lastTimeMotionDetected ? this.lastTimeMotionDetected.toLocaleTimeString() : null,
       percentagePoweredOff: this.percentagePoweredOff,
-      timeout: this.config.timeout,
+      timeout: this.getTimeout(),
+      controlDisplay: this.controlsDisplay(),
       error: this.error,
     };
   },
@@ -77,6 +78,29 @@ Module.register("MMM-MotionDetector", {
   },
 
   /**
+   * Whether this module switches the monitor on and off. Same check as in
+   * node_helper, so only an explicit `false` turns display control off.
+   * @returns {boolean}
+   */
+  controlsDisplay: function () {
+    return this.config.controlDisplay !== false;
+  },
+
+  /**
+   * The configured timeout as a number, normalized like node_helper does it:
+   * missing or non-numeric values fall back to the 2 minute default.
+   * @returns {number}
+   */
+  getTimeout: function () {
+    const value = this.config.timeout;
+    if (value === undefined || value === null) {
+      return 120000;
+    }
+    const timeout = Number(value);
+    return Number.isFinite(timeout) ? timeout : 120000;
+  },
+
+  /**
    * Track the quiet/arrival edge and broadcast additionalNotification once
    * when motion returns after more than `timeout` of quiet, not on every frame
    * someone stays in view. Independent of the display so it also works with
@@ -95,8 +119,9 @@ Module.register("MMM-MotionDetector", {
       return;
     }
 
+    const timeout = this.getTimeout();
     const time = currentDate.getTime() - this.lastTimeMotionDetected.getTime();
-    if (this.config.timeout >= 0 && time > this.config.timeout) {
+    if (timeout >= 0 && time > timeout) {
       this.idle = true;
     }
   },
@@ -171,7 +196,7 @@ Module.register("MMM-MotionDetector", {
     this.lastTimePoweredOff = new Date();
     this.timeStarted = new Date().getTime();
 
-    if (this.config.controlDisplay) {
+    if (this.controlsDisplay()) {
       this.sendSocketNotification("INIT_MONITOR", this.config.platform);
     }
 
@@ -213,7 +238,7 @@ Module.register("MMM-MotionDetector", {
           Log.info(`Motion detected, score: ${score}`);
           this.sendNotification("MOTION_DETECTED", { score: score });
           this.trackArrival(true, score, currentDate);
-          if (this.config.controlDisplay && this.poweredOff) {
+          if (this.controlsDisplay() && this.poweredOff) {
             this.poweredOffTime = poweredOffSoFar;
             this.poweredOff = false;
             Log.info(`Percentage of uptime powered off:  ${this.percentagePoweredOff}`);
@@ -222,8 +247,9 @@ Module.register("MMM-MotionDetector", {
           this.lastTimeMotionDetected = currentDate;
         } else {
           this.trackArrival(false, score, currentDate);
+          const timeout = this.getTimeout();
           const time = currentDate.getTime() - this.lastTimeMotionDetected.getTime();
-          if (this.config.controlDisplay && this.config.timeout >= 0 && time > this.config.timeout && !this.poweredOff) {
+          if (this.controlsDisplay() && timeout >= 0 && time > timeout && !this.poweredOff) {
             this.sendSocketNotification("DEACTIVATE_MONITOR");
             this.lastTimePoweredOff = currentDate;
             this.poweredOff = true;

@@ -179,6 +179,16 @@ describe("MMM-MotionDetector", () => {
       assert.ok(!module.notifications.some(([, notification]) => notification === "ACTIVATE_MONITOR"));
     });
 
+    it("treats a non-numeric timeout as the 2 minute default, not as zero", () => {
+      const { module, capture } = loadModule({ additionalNotification: "TAKE_SELFIE", timeout: null });
+
+      setLastMotionAge(module, 5000); // a short pause, far below the 2 minute default
+      capture({ score: 1, hasMotion: false });
+      capture({ score: 42, hasMotion: true });
+
+      assert.ok(!hasSelfie(module));
+    });
+
     it("never fires when the timeout is negative, there is no quiet threshold", () => {
       const { module, capture } = loadModule({ additionalNotification: "TAKE_SELFIE", timeout: -1 });
 
@@ -201,6 +211,17 @@ describe("MMM-MotionDetector", () => {
       const { startNotifications } = loadModule({ controlDisplay: false });
 
       assert.ok(!startNotifications.some(([, notification]) => notification === "INIT_MONITOR"));
+    });
+
+    it("only an explicit false disables it, matching node_helper", () => {
+      const { startNotifications } = loadModule({ controlDisplay: null });
+
+      assert.ok(startNotifications.some(([, notification]) => notification === "INIT_MONITOR"));
+    });
+
+    it("hides the powered-off statistics in the template when disabled", () => {
+      assert.strictEqual(loadModule().module.getTemplateData().controlDisplay, true);
+      assert.strictEqual(loadModule({ controlDisplay: false }).module.getTemplateData().controlDisplay, false);
     });
 
     it("does not power the monitor off when disabled", () => {

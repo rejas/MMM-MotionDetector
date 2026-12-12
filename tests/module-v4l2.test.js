@@ -158,6 +158,16 @@ describe("MMM-MotionDetector V4L2 backend", () => {
       assert.deepStrictEqual(selfies(module), []);
     });
 
+    it("never fires when the timeout is negative, there is no quiet threshold", () => {
+      const { module } = loadModule({ cameraBackend: "v4l2", additionalNotification: "TAKE_SELFIE", timeout: -1 });
+
+      setLastMotionAge(module, 24 * 60 * 60 * 1000);
+      receiveMotionStatus(module, { score: 0, hasMotion: false, monitorOn: true });
+      receiveMotionStatus(module, { score: 42, hasMotion: true, monitorOn: true });
+
+      assert.deepStrictEqual(selfies(module), []);
+    });
+
     it("fires on arrival even when controlDisplay is off and the monitor never changes", () => {
       const { module } = loadModule({
         cameraBackend: "v4l2",
