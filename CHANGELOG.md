@@ -4,7 +4,9 @@ All notable changes to this project will be documented in this file.
 
 This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [develop](https://github.com/rejas/MMM-MotionDetector/compare/v1.9.0...develop) - unreleased
+## [develop](https://github.com/rejas/MMM-MotionDetector/compare/v1.10.0...develop) - unreleased
+
+## [1.10.0](https://github.com/rejas/MMM-MotionDetector/compare/v1.9.0...v1.10.0) - 2026-12-12
 
 ### Added
 
@@ -15,7 +17,17 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 - V4L2 backend with `autoHideOnNoMotion: false`: after `timeout` without motion the light-change wake filter and wake confirmation now apply although the monitor stays on, so a room light switch no longer counts as motion and large motion may be reported up to `wakeConfirmationFrames` capture intervals later (#113)
 - The powered-off statistics are hidden when the module never switches the monitor off (`controlDisplay: false`, or `autoHideOnNoMotion: false` with the V4L2 backend) (#113)
-- Dev dependencies updated to their latest versions, combining the open Dependabot updates (#150)
+- Dev dependencies updated to their latest versions (#147, #150)
+- Dependabot npm version updates now target the `develop` branch (#151)
+
+### Fixed
+
+- V4L2 backend: a failing off command (invalid `platform`, broken monitor script) is retried once a minute instead of on every frame, and the light-change wake filter keeps working meanwhile (#152)
+- `additionalNotification` also fires when the first motion follows a gap without any camera frames, e.g. after a camera restart (#152)
+
+### Security
+
+- Transitive dev dependencies `cross-spawn` and `minimatch` updated to fix Dependabot alerts #36, #37 and #38 (#147, #150)
 
 ## [1.9.0](https://github.com/rejas/MMM-MotionDetector/compare/v1.8.1...v1.9.0) - 2026-11-02
 
