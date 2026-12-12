@@ -5,7 +5,20 @@ updates:
     schedule:
       interval: monthly
 
+  # Runtime dependencies -> main
   - package-ecosystem: npm
     directory: /
+    target-branch: main
     schedule:
       interval: monthly
+    allow:
+      - dependency-type: production
+
+  # Dev dependencies -> develop
+  - package-ecosystem: npm
+    directory: /
+    target-branch: develop
+    schedule:
+      interval: monthly
+    allow:
+      - dependency-type: development
