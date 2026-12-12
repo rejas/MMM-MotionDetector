@@ -126,6 +126,15 @@ describe("MMM-MotionDetector", () => {
       );
     });
 
+    it("fires after a gap without any frames, e.g. a stalled camera", () => {
+      const { module, capture } = loadModule({ additionalNotification: "TAKE_SELFIE", timeout: 1000 });
+
+      setLastMotionAge(module, 5000); // no frame at all in between
+      capture({ score: 42, hasMotion: true });
+
+      assert.ok(hasSelfie(module));
+    });
+
     it("does not fire on the first motion, since there was no quiet period", () => {
       const { module, capture } = loadModule({ additionalNotification: "TAKE_SELFIE" });
 

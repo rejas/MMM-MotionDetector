@@ -150,6 +150,17 @@ describe("MMM-MotionDetector V4L2 backend", () => {
       assert.deepStrictEqual(selfies(module), [["notification", "TAKE_SELFIE", { score: 42 }]]);
     });
 
+    it("fires on the first motion after a camera restart without any status in between", () => {
+      const { module } = loadModule({ cameraBackend: "v4l2", additionalNotification: "TAKE_SELFIE", timeout: 1000 });
+
+      module.socketNotificationReceived("V4L2_CAMERA_ERROR", { error: "unplugged" });
+      setLastMotionAge(module, 10 * 60 * 1000);
+      module.socketNotificationReceived("V4L2_CAMERA_STARTED", { device: "/dev/video0" });
+      receiveMotionStatus(module, { score: 42, hasMotion: true, monitorOn: true });
+
+      assert.deepStrictEqual(selfies(module), [["notification", "TAKE_SELFIE", { score: 42 }]]);
+    });
+
     it("does not fire on the first motion, since there was no quiet period", () => {
       const { module } = loadModule({ cameraBackend: "v4l2", additionalNotification: "TAKE_SELFIE", timeout: 1000 });
 
