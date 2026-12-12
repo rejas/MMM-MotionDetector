@@ -189,6 +189,28 @@ describe("MMM-MotionDetector", () => {
       assert.ok(!hasSelfie(module));
     });
 
+    for (const name of [true, 1, {}, "MOTION_DETECTED"]) {
+      it(`ignores ${JSON.stringify(name)} as a notification name with a warning`, () => {
+        const { module, capture, warnings } = loadModule({ additionalNotification: name, timeout: 1000 });
+
+        goIdle(module, capture);
+        capture({ score: 42, hasMotion: true });
+
+        assert.deepStrictEqual(
+          module.notifications.filter(([bus]) => bus === "notification").map(([, notification]) => notification),
+          ["MOTION_DETECTED"]
+        );
+        assert.strictEqual(warnings.length, 1);
+      });
+    }
+
+    it("treats false and an empty string as disabled, without a warning", () => {
+      for (const name of [false, ""]) {
+        const { warnings } = loadModule({ additionalNotification: name });
+        assert.deepStrictEqual(warnings, []);
+      }
+    });
+
     it("never fires when the timeout is negative, there is no quiet threshold", () => {
       const { module, capture } = loadModule({ additionalNotification: "TAKE_SELFIE", timeout: -1 });
 
@@ -220,8 +242,17 @@ describe("MMM-MotionDetector", () => {
     });
 
     it("hides the powered-off statistics in the template when disabled", () => {
-      assert.strictEqual(loadModule().module.getTemplateData().controlDisplay, true);
-      assert.strictEqual(loadModule({ controlDisplay: false }).module.getTemplateData().controlDisplay, false);
+      assert.strictEqual(loadModule().module.getTemplateData().canPowerOff, true);
+      assert.strictEqual(loadModule({ controlDisplay: false }).module.getTemplateData().canPowerOff, false);
+    });
+
+    it("hides the powered-off statistics for V4L2 with autoHideOnNoMotion false", () => {
+      const v4l2 = (config) => loadModule({ cameraBackend: "v4l2", ...config }).module.getTemplateData().canPowerOff;
+
+      assert.strictEqual(v4l2({}), true);
+      assert.strictEqual(v4l2({ autoHideOnNoMotion: false }), false);
+      // autoHideOnNoMotion only exists for V4L2, the browser backend ignores it
+      assert.strictEqual(loadModule({ autoHideOnNoMotion: false }).module.getTemplateData().canPowerOff, true);
     });
 
     it("does not power the monitor off when disabled", () => {

@@ -319,6 +319,13 @@ module.exports = NodeHelper.create({
     if (!this.v4l2MonitorOn) {
       return true;
     }
+    // When this module switches the monitor off itself, "off" already marks
+    // the quiet stretch. Checking the timeout as well would hold back a large
+    // motion on the first frame past it, and that held-back frame would switch
+    // the monitor off right before the confirmed wake switches it on again.
+    if (config.controlDisplay !== false && config.autoHideOnNoMotion !== false) {
+      return false;
+    }
     const timeout = toConfigNumber(config.timeout, 120000);
     return timeout >= 0 && Date.now() - this.v4l2LastMotionAt > timeout;
   },

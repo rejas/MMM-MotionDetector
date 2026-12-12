@@ -273,9 +273,16 @@ for (const [label, config] of [
     s.notifications.length = 0;
 
     const frame = step(BASE, { changed: 6000, delta: 35 });
-    await s.run([frame, frame, frame, frame]);
+    const released = [];
+    for (const f of [frame, frame, frame, frame]) {
+      await s.send(f);
+      released.push(s.motionStatuses().length);
+    }
 
-    assert.equal(s.motionStatuses().length, 1, "held back, then released once confirmed");
+    // held back on the first frame, released on the last confirming one;
+    // without the hold the first frame would already report motion
+    assert.deepEqual(released, [0, 0, 0, 1]);
+    assert.ok(s.logs.info.some((line) => line.startsWith("large wake candidate held back")));
     assert.equal(s.ignored().length, 0);
   });
 
@@ -286,3 +293,18 @@ for (const [label, config] of [
     assert.equal(s.ignored().length, 0);
   });
 }
+
+// A person walking up on the first frame past the timeout, while the module
+// still has the monitor on: that motion keeps it on, it is not held back.
+it("default config: large motion right at the timeout keeps the monitor on without an off/on flicker", async (t) => {
+  const s = await setup(t, { off: false });
+  const walker = person(BASE, 0, 9000);
+  const walker2 = person(BASE, 3000, 12000);
+  await s.send(walker, 1500); // first frame past the 1000 ms timeout
+
+  await s.run([walker2, walker, walker2]);
+
+  assert.deepEqual(s.commands, []);
+  assert.equal(s.helper.v4l2MonitorOn, true);
+  assert.equal(s.motionDetected().length, 4);
+});
