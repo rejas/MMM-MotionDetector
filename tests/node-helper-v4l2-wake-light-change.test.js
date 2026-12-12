@@ -308,3 +308,55 @@ it("default config: large motion right at the timeout keeps the monitor on witho
   assert.equal(s.helper.v4l2MonitorOn, true);
   assert.equal(s.motionDetected().length, 4);
 });
+
+// A broken platform or monitor script: the off command fails while the module
+// still controls the display.
+const offErrors = (s) => s.logs.error.filter((line) => line.startsWith("error deactivating monitor"));
+
+it("a failed off command is retried once a minute, not on every quiet frame", async (t) => {
+  const s = await setup(t, { off: false });
+  s.helper.platform = "unknown"; // every monitor command now fails
+  await s.send(BASE, 2000); // first quiet frame past the timeout, off fails
+  await s.run([BASE, BASE, BASE]);
+
+  assert.equal(offErrors(s).length, 1);
+  assert.equal(s.helper.v4l2MonitorOn, true);
+
+  s.helper.platform = "x11";
+  await s.send(BASE, 60000);
+  assert.ok(s.commands.some((command) => command.endsWith(" off")));
+  assert.equal(s.helper.v4l2MonitorOn, false);
+});
+
+it("after a failed off command a dark-room light switch is still filtered", async (t) => {
+  const s = await setup(t, { off: false });
+  s.helper.platform = "unknown";
+  await s.send(BASE, 2000);
+  assert.equal(s.helper.v4l2MonitorOn, true, "the failed off leaves the monitor on");
+  s.notifications.length = 0;
+
+  const lit = piLight(1);
+  await s.run([lit, lit, lit]);
+
+  assert.equal(s.ignored().length, 1);
+  assert.equal(s.motionStatuses().length, 0);
+});
+
+it("a retried off command never fires while a large wake candidate is being confirmed", async (t) => {
+  const s = await setup(t, { off: false });
+  s.helper.platform = "unknown";
+  await s.send(BASE, 2000); // off fails, the quiet stretch counts as dormant
+  s.helper.platform = "x11";
+  s.notifications.length = 0;
+
+  const frame = step(BASE, { changed: 6000, delta: 35 });
+  await s.send(frame, 61000); // retry delay over, but this frame is held back
+  await s.run([frame, frame, frame]);
+
+  assert.deepEqual(
+    s.commands.filter((command) => command.endsWith(" off")),
+    [],
+    "switching off here would make the monitor flicker off and on"
+  );
+  assert.equal(s.motionStatuses().length, 1);
+});

@@ -26,7 +26,6 @@ Module.register("MMM-MotionDetector", {
   lastScoreDetected: null,
   lastTimeMotionDetected: null,
   lastTimePoweredOff: null,
-  idle: false, // true once motion has been absent longer than timeout, drives the arrival edge
   arrivalNotification: null, // validated additionalNotification name, set in start()
   percentagePoweredOff: 0,
   poweredOff: false,
@@ -135,28 +134,20 @@ Module.register("MMM-MotionDetector", {
   },
 
   /**
-   * Track the quiet/arrival edge and broadcast additionalNotification once
-   * when motion returns after more than `timeout` of quiet, not on every frame
-   * someone stays in view. Independent of the display so it also works with
-   * controlDisplay off. Shared between the browser and V4L2 backends; call it
-   * before lastTimeMotionDetected is updated for the current frame.
-   * @param hasMotion whether the current frame counts as motion
+   * Broadcast additionalNotification when someone arrives: a motion frame
+   * more than `timeout` after the previous one. Fires once per arrival, not on
+   * every frame someone stays in view, and also after a gap without any frames
+   * (camera restart, stalled capture). Independent of the display, so it also
+   * works with controlDisplay off. Shared between the browser and V4L2
+   * backends; call it on motion, before lastTimeMotionDetected is updated.
    * @param score score of the current frame, forwarded as payload
    * @param currentDate reference time for "now"
    */
-  trackArrival: function (hasMotion, score, currentDate) {
-    if (hasMotion) {
-      if (this.idle && this.arrivalNotification) {
-        this.sendNotification(this.arrivalNotification, { score: score });
-      }
-      this.idle = false;
-      return;
-    }
-
+  notifyIfArrival: function (score, currentDate) {
     const timeout = this.getTimeout();
     const time = currentDate.getTime() - this.lastTimeMotionDetected.getTime();
-    if (timeout >= 0 && time > timeout) {
-      this.idle = true;
+    if (this.arrivalNotification && timeout >= 0 && time > timeout) {
+      this.sendNotification(this.arrivalNotification, { score: score });
     }
   },
 
@@ -199,9 +190,7 @@ Module.register("MMM-MotionDetector", {
         this.sendNotification("MOTION_DETECTED", {
           score: payload.score
         });
-      }
-      this.trackArrival(payload.hasMotion, payload.score, currentDate);
-      if (payload.hasMotion) {
+        this.notifyIfArrival(payload.score, currentDate);
         this.lastTimeMotionDetected = currentDate;
       }
 
@@ -272,7 +261,7 @@ Module.register("MMM-MotionDetector", {
         if (hasMotion) {
           Log.info(`Motion detected, score: ${score}`);
           this.sendNotification("MOTION_DETECTED", { score: score });
-          this.trackArrival(true, score, currentDate);
+          this.notifyIfArrival(score, currentDate);
           if (this.controlsDisplay() && this.poweredOff) {
             this.poweredOffTime = poweredOffSoFar;
             this.poweredOff = false;
@@ -281,7 +270,6 @@ Module.register("MMM-MotionDetector", {
           }
           this.lastTimeMotionDetected = currentDate;
         } else {
-          this.trackArrival(false, score, currentDate);
           const timeout = this.getTimeout();
           const time = currentDate.getTime() - this.lastTimeMotionDetected.getTime();
           if (this.controlsDisplay() && timeout >= 0 && time > timeout && !this.poweredOff) {
