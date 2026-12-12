@@ -1,6 +1,6 @@
 const assert = require("node:assert");
 const { describe, it } = require("node:test");
-const { loadModule } = require("./module-mock");
+const { loadModule, setLastMotionAge } = require("./module-mock");
 
 /**
  * Drive one V4L2_MOTION_STATUS notification through the module.
@@ -110,6 +110,88 @@ describe("MMM-MotionDetector V4L2 backend", () => {
 
       assert.ok(!Number.isNaN(Number(module.percentagePoweredOff)));
       assert.ok(Number(module.percentagePoweredOff) >= 0);
+    });
+  });
+
+  describe("controlDisplay", () => {
+    it("still starts the V4L2 backend but skips INIT_MONITOR when off", () => {
+      const { startNotifications } = loadModule({ cameraBackend: "v4l2", controlDisplay: false });
+      const sockets = startNotifications.filter(([bus]) => bus === "socket").map(([, notification]) => notification);
+
+      assert.deepStrictEqual(sockets, ["INIT_V4L2"]);
+    });
+
+    it("sends INIT_MONITOR and INIT_V4L2 by default", () => {
+      const { startNotifications } = loadModule({ cameraBackend: "v4l2" });
+      const sockets = startNotifications.filter(([bus]) => bus === "socket").map(([, notification]) => notification);
+
+      assert.deepStrictEqual(sockets, ["INIT_MONITOR", "INIT_V4L2"]);
+    });
+  });
+
+  describe("additionalNotification", () => {
+    const selfies = (module) =>
+      module.notifications.filter(([bus, notification]) => bus === "notification" && notification === "TAKE_SELFIE");
+
+    /** Drive the module into the idle state so the next motion is an arrival. */
+    const goIdle = (module) => {
+      setLastMotionAge(module, 5000);
+      receiveMotionStatus(module, { score: 0, hasMotion: false, monitorOn: false });
+      module.notifications.length = 0;
+    };
+
+    it("fires once on the arrival edge with the score payload", () => {
+      const { module } = loadModule({ cameraBackend: "v4l2", additionalNotification: "TAKE_SELFIE", timeout: 1000 });
+
+      goIdle(module);
+      receiveMotionStatus(module, { score: 42, hasMotion: true, monitorOn: true });
+      receiveMotionStatus(module, { score: 50, hasMotion: true, monitorOn: true });
+
+      assert.deepStrictEqual(selfies(module), [["notification", "TAKE_SELFIE", { score: 42 }]]);
+    });
+
+    it("fires on the first motion after a camera restart without any status in between", () => {
+      const { module } = loadModule({ cameraBackend: "v4l2", additionalNotification: "TAKE_SELFIE", timeout: 1000 });
+
+      module.socketNotificationReceived("V4L2_CAMERA_ERROR", { error: "unplugged" });
+      setLastMotionAge(module, 10 * 60 * 1000);
+      module.socketNotificationReceived("V4L2_CAMERA_STARTED", { device: "/dev/video0" });
+      receiveMotionStatus(module, { score: 42, hasMotion: true, monitorOn: true });
+
+      assert.deepStrictEqual(selfies(module), [["notification", "TAKE_SELFIE", { score: 42 }]]);
+    });
+
+    it("does not fire on the first motion, since there was no quiet period", () => {
+      const { module } = loadModule({ cameraBackend: "v4l2", additionalNotification: "TAKE_SELFIE", timeout: 1000 });
+
+      receiveMotionStatus(module, { score: 42, hasMotion: true, monitorOn: true });
+
+      assert.deepStrictEqual(selfies(module), []);
+    });
+
+    it("never fires when the timeout is negative, there is no quiet threshold", () => {
+      const { module } = loadModule({ cameraBackend: "v4l2", additionalNotification: "TAKE_SELFIE", timeout: -1 });
+
+      setLastMotionAge(module, 24 * 60 * 60 * 1000);
+      receiveMotionStatus(module, { score: 0, hasMotion: false, monitorOn: true });
+      receiveMotionStatus(module, { score: 42, hasMotion: true, monitorOn: true });
+
+      assert.deepStrictEqual(selfies(module), []);
+    });
+
+    it("fires on arrival even when controlDisplay is off and the monitor never changes", () => {
+      const { module } = loadModule({
+        cameraBackend: "v4l2",
+        additionalNotification: "TAKE_SELFIE",
+        controlDisplay: false,
+        timeout: 1000,
+      });
+
+      setLastMotionAge(module, 5000);
+      receiveMotionStatus(module, { score: 0, hasMotion: false, monitorOn: true });
+      receiveMotionStatus(module, { score: 42, hasMotion: true, monitorOn: true });
+
+      assert.strictEqual(selfies(module).length, 1);
     });
   });
 });

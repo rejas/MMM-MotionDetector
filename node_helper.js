@@ -11,6 +11,9 @@ const VALID_PLATFORMS = ["x11", "cec", "labwc", "mac-arm", "mac-intel"];
 const WAKE_CONFIRMATION_PIXEL_RATIO = 0.25;
 const WAKE_CONFIRMATION_FRAMES = 3;
 const WAKE_LIGHT_CHANGE_PIXEL_RATIO = 0.3;
+// After a failed off command the next attempt waits this long, so a broken
+// platform or script logs one error a minute instead of one per frame.
+const MONITOR_OFF_RETRY_DELAY = 60000;
 
 function ratioOption (value, fallback) {
   const ratio = toConfigNumber(value, fallback);
@@ -178,6 +181,7 @@ module.exports = NodeHelper.create({
     this.v4l2IgnoreNextFrame = false;
     this.v4l2PendingMotionScore = 0;
     this.v4l2LastMotionAt = Date.now();
+    this.v4l2OffFailedAt = null;
     this.v4l2MonitorOn ??= true;
 
     const width = 160;
@@ -306,6 +310,32 @@ module.exports = NodeHelper.create({
     proc.on("close", finished);
   },
 
+  /**
+   * Whether the next motion would end a quiet stretch: the monitor is off or,
+   * when this module does not switch it off (controlDisplay or
+   * autoHideOnNoMotion false), nothing moved for longer than `timeout`. The
+   * wake filters for light changes and auto exposure apply in this state, so a
+   * light switch can neither wake the monitor nor count as someone arriving.
+   * @param config V4L2 config
+   * @returns {boolean}
+   */
+  isV4L2Dormant (config) {
+    if (!this.v4l2MonitorOn) {
+      return true;
+    }
+    // When this module switches the monitor off itself, "off" already marks
+    // the quiet stretch. Checking the timeout as well would hold back a large
+    // motion on the first frame past it, and that held-back frame would switch
+    // the monitor off right before the confirmed wake switches it on again.
+    // The exception is an off command that failed: the monitor stays on
+    // although the quiet stretch has begun, so the wake filters apply anyway.
+    if (config.controlDisplay !== false && config.autoHideOnNoMotion !== false) {
+      return this.v4l2OffFailedAt !== null && this.v4l2OffFailedAt !== undefined;
+    }
+    const timeout = toConfigNumber(config.timeout, 120000);
+    return timeout >= 0 && Date.now() - this.v4l2LastMotionAt > timeout;
+  },
+
   processV4L2Frame (frame) {
     if (!this.v4l2PreviousFrame) {
       this.v4l2PreviousFrame = Buffer.from(frame);
@@ -397,10 +427,11 @@ module.exports = NodeHelper.create({
 
     // Switching the light in a dark room changes fewer pixels strongly enough than
     // lightChangePixelRatio demands, although brightness and direction are
-    // unambiguous. Only the decision to wake a monitor that is off uses the lower
-    // ratio; brightness and direction stay mandatory so textured motion still wakes.
+    // unambiguous. Only the decision to end a quiet stretch (see isV4L2Dormant)
+    // uses the lower ratio; brightness and direction stay mandatory so textured
+    // motion still wakes.
     if (
-      !this.v4l2MonitorOn &&
+      this.isV4L2Dormant(config) &&
       score > 0 &&
       score >= scoreThreshold &&
       Math.abs(averageBrightnessDelta) >= lightChangeThreshold &&
@@ -436,7 +467,7 @@ module.exports = NodeHelper.create({
 
     if (
       hasMotion &&
-      !this.v4l2MonitorOn &&
+      this.isV4L2Dormant(config) &&
       pendingMotionScore === 0 &&
       changedPixelRatio >= wakeConfirmationPixelRatio(config)
     ) {
@@ -449,10 +480,13 @@ module.exports = NodeHelper.create({
 
     if (hasMotion) {
       this.v4l2LastMotionAt = Date.now();
+      this.v4l2OffFailedAt = null;
 
       Log.info(`Motion detected, score: ${score}`);
 
-      if (!this.v4l2MonitorOn) {
+      // with controlDisplay off INIT_MONITOR is never sent, so there is no
+      // platform to run a command for; leave the display alone
+      if (!this.v4l2MonitorOn && config.controlDisplay !== false) {
         this.v4l2MonitorOn = true;
         const request = this.v4l2MonitorRequest = (this.v4l2MonitorRequest || 0) + 1;
 
@@ -484,10 +518,15 @@ module.exports = NodeHelper.create({
     const timeout = toConfigNumber(config.timeout, 120000);
 
     if (
+      config.controlDisplay !== false &&
       config.autoHideOnNoMotion !== false &&
       timeout >= 0 &&
       Date.now() - this.v4l2LastMotionAt > timeout &&
-      this.v4l2MonitorOn
+      this.v4l2MonitorOn &&
+      // never switch off while a large wake candidate is being confirmed,
+      // that would turn the monitor off right before it wakes again
+      !(this.v4l2PendingMotionScore > 0) &&
+      !(this.v4l2OffFailedAt && Date.now() - this.v4l2OffFailedAt < MONITOR_OFF_RETRY_DELAY)
     ) {
       this.v4l2MonitorOn = false;
       notify = true;
@@ -496,10 +535,14 @@ module.exports = NodeHelper.create({
       Log.info("deactivating monitor");
 
       this.deactivateMonitor()
-        .then(() => Log.info("monitor has been deactivated."))
+        .then(() => {
+          this.v4l2OffFailedAt = null;
+          Log.info("monitor has been deactivated.");
+        })
         .catch((error) => {
           if (this.v4l2MonitorRequest === request) {
             this.v4l2MonitorOn = true;
+            this.v4l2OffFailedAt = Date.now();
           }
           Log.error(
             `error deactivating monitor: ${describeError(error)}`

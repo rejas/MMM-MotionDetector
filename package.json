@@ -1,6 +1,6 @@
 {
   "name": "mmm-motiondetector",
-  "version": "1.9.0",
+  "version": "1.10.0",
   "description": "a motion detector module for MagicMirror",
   "author": "rejas@github.com",
   "license": "MIT",
@@ -34,13 +34,16 @@
   "devDependencies": {
     "@eslint/js": "^10.0.1",
     "@eslint/json": "^2.1.1",
-    "@eslint/markdown": "^8.0.3",
-    "cspell": "^10.4.0",
-    "eslint": "^10.14.0",
-    "eslint-plugin-import-x": "^4.17.1",
+    "@eslint/markdown": "^9.0.0",
+    "cspell": "^10.7.0",
+    "eslint": "^10.17.0",
+    "eslint-plugin-import-x": "^4.20.0",
     "globals": "^17.14.0",
     "husky": "^9.1.7",
-    "lint-staged": "^17.6.0",
-    "prettier": "^3.9.10"
+    "lint-staged": "^17.7.0",
+    "prettier": "^3.10.2"
+  },
+  "allowScripts": {
+    "unrs-resolver@1.11.1": true
   }
 }

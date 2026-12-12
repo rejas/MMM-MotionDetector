@@ -12,11 +12,12 @@ const MODULE_SOURCE = fs.readFileSync(path.join(__dirname, "..", "MMM-MotionDete
  * a handle on captureCallback, which can then be driven frame by frame.
  * @param config config overrides merged over the module defaults
  * @param clock Date constructor, replaceable for deterministic timeline tests
- * @returns {{module: object, capture: Function, initError: Function}}
+ * @returns {{module: object, startNotifications: Array, warnings: string[], capture: Function, initError: Function}}
  */
 function loadModule(config = {}, clock = Date) {
   let definition;
   let engineOptions;
+  const warnings = [];
 
   const sandbox = {
     Date: clock,
@@ -25,7 +26,7 @@ function loadModule(config = {}, clock = Date) {
         definition = moduleDefinition;
       },
     },
-    Log: { error() {}, info() {} },
+    Log: { error() {}, info() {}, warn: (message) => warnings.push(message) },
     moment: { duration: () => ({ humanize: () => "a while" }) },
     document: { createElement: () => ({ appendChild() {}, style: "" }) },
     DiffCamEngine: {
@@ -55,13 +56,17 @@ function loadModule(config = {}, clock = Date) {
 
   module.start();
 
-  // start() emits INIT_MONITOR, tests care about what happens afterwards
+  // start() emits INIT_MONITOR; most tests care about what happens afterwards,
+  // so keep a snapshot for the few that check start() itself and then clear
+  const startNotifications = [...module.notifications];
   module.notifications.length = 0;
 
   // the v4l2 backend returns from start() before DiffCamEngine.init() is
   // ever called, so there is no captureCallback/initErrorCallback to hand back
   return {
     module,
+    startNotifications,
+    warnings,
     capture: engineOptions ? engineOptions.captureCallback : undefined,
     initError: engineOptions ? engineOptions.initErrorCallback : undefined,
   };
