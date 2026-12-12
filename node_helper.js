@@ -306,6 +306,30 @@ module.exports = NodeHelper.create({
     proc.on("close", finished);
   },
 
+  /**
+   * Whether the next motion would end a quiet stretch: the monitor is off or,
+   * when this module does not switch it off (controlDisplay or
+   * autoHideOnNoMotion false), nothing moved for longer than `timeout`. The
+   * wake filters for light changes and auto exposure apply in this state, so a
+   * light switch can neither wake the monitor nor count as someone arriving.
+   * @param config V4L2 config
+   * @returns {boolean}
+   */
+  isV4L2Dormant (config) {
+    if (!this.v4l2MonitorOn) {
+      return true;
+    }
+    // When this module switches the monitor off itself, "off" already marks
+    // the quiet stretch. Checking the timeout as well would hold back a large
+    // motion on the first frame past it, and that held-back frame would switch
+    // the monitor off right before the confirmed wake switches it on again.
+    if (config.controlDisplay !== false && config.autoHideOnNoMotion !== false) {
+      return false;
+    }
+    const timeout = toConfigNumber(config.timeout, 120000);
+    return timeout >= 0 && Date.now() - this.v4l2LastMotionAt > timeout;
+  },
+
   processV4L2Frame (frame) {
     if (!this.v4l2PreviousFrame) {
       this.v4l2PreviousFrame = Buffer.from(frame);
@@ -397,10 +421,11 @@ module.exports = NodeHelper.create({
 
     // Switching the light in a dark room changes fewer pixels strongly enough than
     // lightChangePixelRatio demands, although brightness and direction are
-    // unambiguous. Only the decision to wake a monitor that is off uses the lower
-    // ratio; brightness and direction stay mandatory so textured motion still wakes.
+    // unambiguous. Only the decision to end a quiet stretch (see isV4L2Dormant)
+    // uses the lower ratio; brightness and direction stay mandatory so textured
+    // motion still wakes.
     if (
-      !this.v4l2MonitorOn &&
+      this.isV4L2Dormant(config) &&
       score > 0 &&
       score >= scoreThreshold &&
       Math.abs(averageBrightnessDelta) >= lightChangeThreshold &&
@@ -436,7 +461,7 @@ module.exports = NodeHelper.create({
 
     if (
       hasMotion &&
-      !this.v4l2MonitorOn &&
+      this.isV4L2Dormant(config) &&
       pendingMotionScore === 0 &&
       changedPixelRatio >= wakeConfirmationPixelRatio(config)
     ) {
@@ -452,7 +477,9 @@ module.exports = NodeHelper.create({
 
       Log.info(`Motion detected, score: ${score}`);
 
-      if (!this.v4l2MonitorOn) {
+      // with controlDisplay off INIT_MONITOR is never sent, so there is no
+      // platform to run a command for; leave the display alone
+      if (!this.v4l2MonitorOn && config.controlDisplay !== false) {
         this.v4l2MonitorOn = true;
         const request = this.v4l2MonitorRequest = (this.v4l2MonitorRequest || 0) + 1;
 
@@ -484,6 +511,7 @@ module.exports = NodeHelper.create({
     const timeout = toConfigNumber(config.timeout, 120000);
 
     if (
+      config.controlDisplay !== false &&
       config.autoHideOnNoMotion !== false &&
       timeout >= 0 &&
       Date.now() - this.v4l2LastMotionAt > timeout &&

@@ -245,3 +245,66 @@ it("module forwards a user override of wakeLightChangePixelRatio", () => {
   const init = module.notifications.find(([bus, name]) => bus === "socket" && name === "INIT_V4L2");
   assert.equal(init[2].wakeLightChangePixelRatio, 0.45);
 });
+
+// Without display control the monitor never goes off, so the wake filters key on
+// the quiet stretch instead; otherwise a light switch would count as an arrival.
+for (const [label, config] of [
+  ["controlDisplay false", { controlDisplay: false }],
+  ["autoHideOnNoMotion false", { autoHideOnNoMotion: false }]
+]) {
+  it(`${label}: a dark-room light switch after a quiet stretch is ignored`, async (t) => {
+    const s = await setup(t, { off: false, config });
+    await s.send(BASE, 2000); // quiet for longer than the 1000 ms timeout
+    assert.equal(s.helper.v4l2MonitorOn, true, "the module must not have switched the monitor off");
+    s.notifications.length = 0;
+
+    const lit = piLight(1);
+    await s.run([lit, lit, lit]);
+
+    assert.equal(s.ignored().length, 1);
+    assert.equal(s.motionStatuses().length, 0);
+    assert.equal(s.motionDetected().length, 0);
+    assert.equal(s.onCount(), 0);
+  });
+
+  it(`${label}: large real motion after a quiet stretch is confirmed, not dropped`, async (t) => {
+    const s = await setup(t, { off: false, config });
+    await s.send(BASE, 2000);
+    s.notifications.length = 0;
+
+    const frame = step(BASE, { changed: 6000, delta: 35 });
+    const released = [];
+    for (const f of [frame, frame, frame, frame]) {
+      await s.send(f);
+      released.push(s.motionStatuses().length);
+    }
+
+    // held back on the first frame, released on the last confirming one;
+    // without the hold the first frame would already report motion
+    assert.deepEqual(released, [0, 0, 0, 1]);
+    assert.ok(s.logs.info.some((line) => line.startsWith("large wake candidate held back")));
+    assert.equal(s.ignored().length, 0);
+  });
+
+  it(`${label}: the wake light filter does not apply while motion is recent`, async (t) => {
+    const s = await setup(t, { off: false, config });
+    await s.send(piLight(1), 500); // within the timeout of the start-up motion stamp
+    assert.equal(s.motionStatuses().length, 1);
+    assert.equal(s.ignored().length, 0);
+  });
+}
+
+// A person walking up on the first frame past the timeout, while the module
+// still has the monitor on: that motion keeps it on, it is not held back.
+it("default config: large motion right at the timeout keeps the monitor on without an off/on flicker", async (t) => {
+  const s = await setup(t, { off: false });
+  const walker = person(BASE, 0, 9000);
+  const walker2 = person(BASE, 3000, 12000);
+  await s.send(walker, 1500); // first frame past the 1000 ms timeout
+
+  await s.run([walker2, walker, walker2]);
+
+  assert.deepEqual(s.commands, []);
+  assert.equal(s.helper.v4l2MonitorOn, true);
+  assert.equal(s.motionDetected().length, 4);
+});

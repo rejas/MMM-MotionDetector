@@ -304,6 +304,41 @@ describe("node_helper V4L2 timeout and wake", () => {
   });
 });
 
+describe("node_helper V4L2 controlDisplay", () => {
+  it("never powers the monitor off when controlDisplay is false", async () => {
+    const { helper, proc, commands } = await startAndPrime({ timeout: 1000, controlDisplay: false });
+    helper.v4l2LastMotionAt = Date.now() - 5000;
+
+    send(proc, solidFrame(0));
+    await flush();
+
+    assert.deepStrictEqual(commands, []);
+    assert.strictEqual(helper.v4l2MonitorOn, true);
+  });
+
+  it("reports motion after a quiet stretch without running any monitor command", async () => {
+    const { helper, proc, commands, notifications } = await startAndPrime({
+      timeout: 1000,
+      scoreThreshold: 1,
+      controlDisplay: false,
+    });
+    helper.v4l2LastMotionAt = Date.now() - 5000;
+
+    send(proc, solidFrame(0)); // quiet frame past the timeout, must not power off
+    send(proc, frameWithPatch(0, 200, 30)); // small local motion, the arrival
+    await flush();
+
+    const statuses = motionStatuses(notifications);
+    assert.deepStrictEqual(commands, []);
+    assert.strictEqual(helper.v4l2MonitorOn, true);
+    assert.deepStrictEqual(
+      statuses.map((status) => status.payload.hasMotion),
+      [false, true]
+    );
+    assert.ok(statuses.every((status) => status.payload.monitorOn === true));
+  });
+});
+
 describe("node_helper V4L2 config normalization", () => {
   it("treats pixelDiffThreshold 0 as counting any real change, not every pixel", async () => {
     const { proc, notifications } = await startAndPrime({ pixelDiffThreshold: 0, scoreThreshold: 1 });
