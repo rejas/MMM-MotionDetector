@@ -6,6 +6,10 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ## [develop](https://github.com/rejas/MMM-MotionDetector/compare/v1.9.0...develop) - unreleased
 
+### Changed
+
+- Dev dependencies updated to their latest versions, combining the open Dependabot updates (#150)
+
 ## [1.9.0](https://github.com/rejas/MMM-MotionDetector/compare/v1.8.1...v1.9.0) - 2026-11-02
 
 ### Added
