@@ -2,7 +2,7 @@ const NodeHelper = require("node_helper");
 const childProcess = require("child_process");
 const execFile = require("util").promisify(childProcess.execFile);
 const spawn = childProcess.spawn;
-const Log = require("../../js/logger");
+const Log = require("logger");
 const path = require("path");
 
 const VALID_PLATFORMS = ["x11", "cec", "labwc", "mac-arm", "mac-intel"];
