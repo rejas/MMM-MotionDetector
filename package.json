@@ -37,7 +37,7 @@
     "@eslint/markdown": "^9.0.0",
     "cspell": "^10.7.0",
     "eslint": "^10.17.0",
-    "eslint-plugin-import-x": "^4.20.0",
+    "eslint-plugin-import-x": "^4.20.5",
     "globals": "^17.14.0",
     "husky": "^9.1.7",
     "lint-staged": "^17.7.0",
