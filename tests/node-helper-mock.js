@@ -28,7 +28,7 @@ function createFakeProcess() {
 /**
  * Load node_helper.js outside of a MagicMirror checkout.
  *
- * The helper pulls in "node_helper" and "../../js/logger", neither of which
+ * The helper pulls in "node_helper" and "logger", neither of which
  * exists when this repository is checked out on its own, and it runs the
  * monitor scripts through child_process.execFile and the V4L2 backend through
  * child_process.spawn. All are swapped out through a temporary require hook.
@@ -93,7 +93,7 @@ function loadNodeHelper({ run, spawn } = {}) {
 
   const stubs = {
     node_helper: { create: (definition) => definition },
-    "../../js/logger": {
+    "logger": {
       error: (message) => logs.error.push(message),
       info: (message) => logs.info.push(message),
       warn: (message) => logs.warn.push(message),
